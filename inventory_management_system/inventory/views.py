@@ -1,0 +1,197 @@
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib import messages
+from django.db.models import Sum, Q, F
+
+from .models import Category, Product, StockTransaction
+from .forms import CategoryForm, ProductForm, StockTransactionForm
+
+
+# Dashboard
+def dashboard(request):
+    products = Product.objects.all()
+
+    context = {
+        "product_count": products.count(),
+        "category_count": Category.objects.count(),
+        "total_units": products.aggregate(total=Sum("quantity"))["total"] or 0,
+        "low_stock_count": sum(1 for product in products if product.is_low_stock),
+        "recent_transactions": StockTransaction.objects.select_related(
+            "product"
+        ).order_by("-date")[:5],
+    }
+
+    return render(request, "inventory/dashboard.html", context)
+
+
+# Category List
+def category_list(request):
+    categories = Category.objects.all()
+    return render(request, "inventory/category_list.html", {
+        "categories": categories
+    })
+
+
+# Add Category
+def category_create(request):
+    form = CategoryForm(request.POST or None)
+
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Category added successfully!")
+        return redirect("category_list")
+
+    return render(request, "inventory/category_form.html", {
+        "form": form
+    })
+# Edit Category
+def category_update(request, pk):
+    category = get_object_or_404(Category, pk=pk)
+
+    form = CategoryForm(request.POST or None, instance=category)
+
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Category updated successfully!")
+        return redirect("category_list")
+
+    return render(request, "inventory/category_form.html", {
+        "form": form
+    })
+
+
+# Delete Category
+def category_delete(request, pk):
+    category = get_object_or_404(Category, pk=pk)
+
+    if request.method == "POST":
+        if category.products.exists():
+            messages.error(
+                request,
+                "Cannot delete category because it contains products."
+            )
+        else:
+            category.delete()
+            messages.success(request, "Category deleted successfully!")
+
+        return redirect("category_list")
+
+    return render(request, "inventory/category_confirm_delete.html", {
+        "category": category
+    })
+
+
+# Product List and Search
+def product_list(request):
+    query = request.GET.get("q", "").strip()
+
+    products = Product.objects.select_related("category").all()
+
+    if query:
+        products = products.filter(
+            Q(name__icontains=query) |
+            Q(sku__icontains=query) |
+            Q(category__name__icontains=query)
+        )
+
+    return render(request, "inventory/product_list.html", {
+        "products": products,
+        "query": query
+    })
+
+
+# Add Product
+def product_create(request):
+    form = ProductForm(request.POST or None)
+
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Product added successfully!")
+        return redirect("product_list")
+
+    return render(request, "inventory/product_form.html", {
+        "form": form
+    })
+
+
+# Edit Product
+def product_update(request, pk):
+    product = get_object_or_404(Product, pk=pk)
+
+    form = ProductForm(request.POST or None, instance=product)
+
+    if form.is_valid():
+        form.save()
+        messages.success(request, "Product updated successfully!")
+        return redirect("product_list")
+
+    return render(request, "inventory/product_form.html", {
+        "form": form
+    })
+
+
+# Delete Product
+def product_delete(request, pk):
+    product = get_object_or_404(Product, pk=pk)
+
+    if request.method == "POST":
+        product.delete()
+        messages.success(request, "Product deleted successfully!")
+        return redirect("product_list")
+
+    return render(request, "inventory/product_confirm_delete.html", {
+        "product": product
+    })
+
+
+# Low Stock Products
+def low_stock(request):
+    products = Product.objects.filter(
+        quantity__lte=F("low_stock_threshold")
+    ).select_related("category")
+
+    return render(request, "inventory/low_stock.html", {
+        "products": products
+    })
+
+
+# Transaction List
+def transaction_list(request):
+    transactions = StockTransaction.objects.select_related(
+        "product"
+    ).order_by("-date")
+
+    return render(request, "inventory/transaction_list.html", {
+        "transactions": transactions
+    })
+
+
+# Add Transaction
+def transaction_create(request):
+    form = StockTransactionForm(request.POST or None)
+
+    if request.method == "POST" and form.is_valid():
+        transaction = form.save(commit=False)
+        product = transaction.product
+
+        if transaction.transaction_type == StockTransaction.SALE:
+
+            if transaction.quantity > product.quantity:
+                form.add_error("quantity", "Not enough stock available.")
+
+            else:
+                product.quantity -= transaction.quantity
+                product.save()
+                transaction.save()
+
+        elif transaction.transaction_type == StockTransaction.PURCHASE:
+            product.quantity += transaction.quantity
+            product.save()
+            transaction.save()
+
+        if not form.errors:
+            messages.success(request, "Transaction saved successfully!")
+            return redirect("transaction_list")
+
+    return render(request, "inventory/transaction_form.html", {
+        "form": form
+    })
