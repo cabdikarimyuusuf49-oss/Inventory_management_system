@@ -10,11 +10,24 @@ from .forms import CategoryForm, ProductForm, StockTransactionForm
 def dashboard(request):
     products = Product.objects.all()
 
+    total_units = products.aggregate(
+        total=Sum("quantity")
+    )["total"] or 0
+
+    total_stock_value = products.aggregate(
+        total=Sum(F("price") * F("quantity"))
+    )["total"] or 0
+
+    low_stock_count = products.filter(
+        quantity__lte=F("low_stock_threshold")
+    ).count()
+
     context = {
         "product_count": products.count(),
         "category_count": Category.objects.count(),
-        "total_units": products.aggregate(total=Sum("quantity"))["total"] or 0,
-        "low_stock_count": sum(1 for product in products if product.is_low_stock),
+        "total_units": total_units,
+        "total_stock_value": total_stock_value,
+        "low_stock_count": low_stock_count,
         "recent_transactions": StockTransaction.objects.select_related(
             "product"
         ).order_by("-date")[:5],
