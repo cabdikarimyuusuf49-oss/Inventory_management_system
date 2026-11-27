@@ -108,11 +108,13 @@ def category_delete(request, pk):
     })
 
 
-# Product List and Search
+# Product List, Search and Statistics
 def product_list(request):
     query = request.GET.get("q", "").strip()
 
-    products = Product.objects.select_related("category").all()
+    all_products = Product.objects.select_related("category").all()
+
+    products = all_products
 
     if query:
         products = products.filter(
@@ -121,10 +123,20 @@ def product_list(request):
             Q(category__name__icontains=query)
         )
 
-    return render(request, "inventory/product_list.html", {
+    context = {
         "products": products,
-        "query": query
-    })
+        "query": query,
+        "product_count": all_products.count(),
+        "low_stock_count": Product.objects.filter(
+            quantity__lte=F("low_stock_threshold")
+        ).count(),
+    }
+
+    return render(
+        request,
+        "inventory/product_list.html",
+        context
+    )
 
 
 # Add Product
