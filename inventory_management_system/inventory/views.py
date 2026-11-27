@@ -35,13 +35,28 @@ def dashboard(request):
 
     return render(request, "inventory/dashboard.html", context)
 
-
-# Category List
+# Category List and Search
 def category_list(request):
-    categories = Category.objects.all()
-    return render(request, "inventory/category_list.html", {
-        "categories": categories
-    })
+    query = request.GET.get("q", "").strip()
+
+    categories = Category.objects.all().order_by("name")
+
+    if query:
+        categories = categories.filter(
+            name__icontains=query
+        )
+
+    context = {
+        "categories": categories,
+        "query": query,
+        "category_count": Category.objects.count(),
+    }
+
+    return render(
+        request,
+        "inventory/category_list.html",
+        context
+    )
 
 
 # Add Category
